@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Fila de serviço</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --bg:#edf1f4;--surface:#fff;--soft:#f4f6f8;--ink:#17212a;--muted:#667684;
+      --line:#d4dde4;--accent:#215e87;--accent-soft:#dfedf6;--urgent:#c54a20;
+      --urgent-bg:#fbeae2;--ok:#2d7d50;--ok-bg:#e2f1e8;--warn:#956100;--warn-bg:#faefd6;
+      --chat:#e5eaed;--bubble:#fff;--bubble-out:#d8e8f2;
+    }
+    *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:15px}
+    button,input,textarea,select{font:inherit;color:inherit} button{cursor:pointer} [hidden]{display:none!important}
+    .shell{max-width:1120px;margin:auto;padding:0 20px 54px}
+    h1,h2,h3{font-family:"Barlow Condensed","Arial Narrow",sans-serif;margin:0} h1{font-size:32px}
+    .top{height:78px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+    .brand{display:flex;align-items:baseline;gap:12px}.brand span{color:var(--muted);font-size:13px}
+    .identity{display:flex;align-items:center;gap:12px;font-size:14px}.identity strong{font-weight:600}
+    .btn{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:8px 13px;font-weight:500}
+    .btn:hover{border-color:var(--accent)}.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+    .btn.danger{color:var(--urgent)}.btn.sm{padding:5px 10px;font-size:13px}
+    .nav{display:flex;gap:3px;border-bottom:1px solid var(--line);height:52px}.nav button{
+      border:0;border-bottom:3px solid transparent;background:none;color:var(--muted);padding:10px 15px;font-weight:500
+    }
+    .nav button.active{color:var(--ink);border-bottom-color:var(--accent)}
+    .count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;margin-left:5px;border-radius:10px;background:var(--urgent);color:#fff;font-size:12px}
+    .filters{display:flex;align-items:center;gap:7px;padding:16px 0 8px}.chip{border:1px solid var(--line);border-radius:16px;background:var(--surface);padding:6px 12px;font-weight:500}
+    .chip.active{background:var(--ink);border-color:var(--ink);color:#fff}.filters select,.gbar select{margin-left:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:7px 10px}
+    .list{display:grid;gap:12px;padding-top:8px}
+    .card{border:1px solid var(--line);border-left:5px solid #aab6bf;border-radius:6px;background:var(--surface);padding:14px 16px;display:grid;gap:8px}
+    .card.urgent{border-left-color:var(--urgent)}.card.done{border-left-color:var(--ok);opacity:.92}
+    .card.normal{border-left-color:var(--accent)}
+    .card-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.seq{font-family:"Barlow Condensed";font-size:20px;font-weight:700}
+    .pill{border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--muted);padding:1px 9px;font-size:12px;font-weight:600}
+    .pill.urgent{background:var(--urgent-bg);border-color:transparent;color:var(--urgent)}
+    .pill.ok{background:var(--ok-bg);border-color:transparent;color:var(--ok)}.pill.info{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+    .pill.warn{background:var(--warn-bg);border-color:transparent;color:var(--warn)}
+    .card time{margin-left:auto;color:var(--muted);font-size:13px}.card h3{font-size:23px;line-height:1.1}
+    .meta{color:var(--muted);font-size:14px}.card p{margin:0}.ask{border-radius:6px;background:var(--soft);padding:8px 10px;font-size:14px}
+    .photos{display:flex;gap:8px;flex-wrap:wrap}.photos img{height:84px;width:auto;border:1px solid var(--line);border-radius:4px}
+    .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:4px}
+    .actions select,.actions textarea{border:1px solid var(--line);border-radius:6px;background:var(--soft);padding:7px 9px}
+    .actions textarea{flex:1;min-width:220px;min-height:64px}.empty{border:1px dashed var(--line);border-radius:6px;background:var(--surface);padding:36px;text-align:center;color:var(--muted)}
+    .grupo{display:grid;gap:16px;padding-top:16px}.gbar{display:flex;gap:8px;align-items:center;margin-bottom:10px}.gbar select{margin-left:0;flex:1}
+    .chat-title{font-family:"Barlow Condensed";font-size:20px;font-weight:600;margin-bottom:8px}
+    .chat{height:410px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;border:1px solid var(--line);border-radius:6px;background:var(--chat);padding:12px}
+    .msg{align-self:flex-start;max-width:82%;border-radius:8px;background:var(--bubble);padding:8px 10px;font-size:14px}.msg.bot{align-self:flex-end;background:var(--bubble-out)}
+    .msg .sender{display:block;color:var(--accent);font-size:12px;font-weight:600}.msg time{display:block;text-align:right;color:var(--muted);font-size:11px;margin-top:2px}
+    .composer{display:grid;gap:10px;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:14px}
+    .composer label{display:grid;gap:4px;color:var(--muted);font-size:13px}.composer input,.composer textarea{border:1px solid var(--line);border-radius:6px;background:var(--soft);padding:8px 10px}
+    .composer textarea{min-height:92px;resize:vertical}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.examples{display:flex;gap:6px;flex-wrap:wrap}
+    .examples button{border:1px solid var(--line);border-radius:12px;background:var(--soft);padding:4px 9px;font-size:12px;text-align:left}
+    .gest{display:grid;gap:16px;padding-top:16px}.kpis{display:flex;gap:34px;flex-wrap:wrap;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:14px 16px}
+    .kpis b{display:block;font-family:"Barlow Condensed";font-size:30px;line-height:1}.kpis span{color:var(--muted);font-size:13px}.two{display:grid;gap:16px}
+    .panel{min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:14px 16px}.panel h2{font-size:22px;margin-bottom:8px}
+    .tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl th{text-align:left;color:var(--muted);font-weight:500}.tbl th,.tbl td{border-bottom:1px solid var(--line);padding:8px}.tbl td.n,.tbl th.n{text-align:right}.scroll{overflow-x:auto}
+    .addtech{display:flex;gap:8px;margin-top:10px}.addtech input{flex:1;min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--soft);padding:7px 9px}
+    .login{max-width:460px;margin:12vh auto 0;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:28px 24px}.login h1{font-size:34px}
+    .login p{color:var(--muted);margin:8px 0 18px}.who{display:grid;gap:8px}.who button{display:flex;justify-content:space-between;border:1px solid var(--line);border-radius:6px;background:var(--soft);padding:12px 14px;text-align:left}
+    .who button:hover{border-color:var(--accent)}.who small{color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+    .toasts{position:fixed;bottom:16px;left:0;right:0;display:grid;justify-items:center;gap:8px}.toast{border-radius:6px;background:var(--ink);color:#fff;padding:10px 14px;box-shadow:0 4px 18px #0003}
+    @media(min-width:860px){.grupo{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start}.two{grid-template-columns:1fr 1fr}}
+    @media(max-width:650px){.shell{padding-inline:12px}.top{height:68px}.brand span{display:none}.identity>span{display:none}.filters{overflow-x:auto}.kpis{gap:18px}.kpis>div{min-width:90px}}
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div class="toasts" id="toasts"></div>
+  <script>
+  (() => {
+    const $=(s,p=document)=>p.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const store=(k,v)=>v===undefined?localStorage.getItem(k):(v===null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v)));
+    const read=(k,d)=>{try{let v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}};
+    const now=Date.now();
+    let techs=read('fs.techs',[{id:'t1',nome:'João Silva'},{id:'t2',nome:'Maria Costa'}]);
+    let pedidos=read('fs.pedidos',[
+      {id:'p1',seq:104,restaurante:'Tasca do Largo',titulo:'Câmara frigorífica a 9 graus',resumo:'A câmara dos lacticínios está a 9 °C desde manhã e o compressor faz um ruído estranho. Existe risco para o stock.',equipamento:'Câmara frigorífica',categoria:'Frio e refrigeração',urgencia:'urgente',motivoUrgencia:'Temperatura crítica e risco para os alimentos.',estado:'novo',textoOriginal:'Boa tarde, a câmara frigorífica dos lacticínios está a 9 graus desde manhã e o compressor faz um ruído estranho.',criadoEm:now-18*60000,grupoId:'geral'},
+      {id:'p2',seq:103,restaurante:'Ponto & Sal',titulo:'Fritadeira direita não aquece',resumo:'A zona direita da fritadeira deixou de aquecer durante o almoço. A ficha já foi mudada de tomada.',equipamento:'Fritadeira',categoria:'Equipamento de cozinha',urgencia:'normal',estado:'aceite',tecnicoId:'t1',tecnicoNome:'João Silva',aceiteEm:now-38*60000,criadoEm:now-75*60000,grupoId:'geral'},
+      {id:'p3',seq:102,restaurante:'Casa da Esquina',titulo:'Fuga de água na copa',resumo:'Existe uma pequena fuga por baixo da lava-loiça da copa. A água pinga para o chão.',equipamento:'Lava-loiça',categoria:'Canalização e esgotos',urgencia:'baixa',estado:'em_curso',tecnicoId:'t2',tecnicoNome:'Maria Costa',aceiteEm:now-55*60000,iniciadoEm:now-20*60000,criadoEm:now-2*3600000,grupoId:'norte'},
+      {id:'p4',seq:101,restaurante:'Bistrô Central',titulo:'Forno industrial sem aquecimento',resumo:'O forno deixou de aquecer antes do jantar. O disjuntor não disparou.',equipamento:'Forno industrial',categoria:'Equipamento de cozinha',urgencia:'normal',estado:'concluido',tecnicoId:'t1',tecnicoNome:'João Silva',notaFinal:'Substituída resistência; teste concluído.',concluidoEm:now-5*3600000,criadoEm:now-28*3600000,grupoId:'centro'}
+    ]);
+    let grupos=read('fs.grupos',[{id:'norte',nome:'Restaurantes Norte',descricao:'Rede de restaurantes da zona norte',criadoEm:1},{id:'centro',nome:'Lisboa Centro',descricao:'Clientes do centro da cidade',criadoEm:2}]);
+    let mensagens=read('fs.msgs',[
+      {id:'m1',grupoId:'geral',de:'Tasca do Largo',texto:'Boa tarde, a câmara frigorífica dos lacticínios está a 9 graus desde manhã e o compressor faz um ruído estranho.',ts:now-18*60000},
+      {id:'m2',grupoId:'geral',de:'Fila de serviço',bot:true,texto:'Pedido #104 registado: Câmara frigorífica a 9 graus. Estamos a procurar um técnico.',ts:now-17*60000},
+      {id:'m3',grupoId:'geral',de:'Ponto & Sal',texto:'A fritadeira do lado direito deixou de aquecer a meio do serviço do almoço.',ts:now-75*60000},
+    ]);
+    let me='gestor',tab='pedidos',filter='novos',groupFilter='todos',groupSel='geral',mine=false;
+
+    const persist=()=>{store('fs.techs',techs);store('fs.pedidos',pedidos);store('fs.grupos',grupos);store('fs.msgs',mensagens);store('fs.me',me)};
+    const name=id=>id==='gestor'?'Gestor':(techs.find(t=>t.id===id)?.nome||'Técnico');
+    const rel=ts=>{let m=Math.max(1,Math.round((Date.now()-ts)/60000));if(m<60)return`há ${m} min`;let h=Math.round(m/60);if(h<24)return`há ${h} h`;return`há ${Math.round(h/24)} dias`};
+    const allGroups=()=>[{id:'geral',nome:'Grupo principal'}].concat(grupos);
+    const groupName=id=>allGroups().find(g=>g.id===id)?.nome||'Grupo';
+    const toast=t=>{let d=document.createElement('div');d.className='toast';d.text=t?document.createTextNode(t):'';d.textContent=t;$('#toasts').append(d);setTimeout(()=>d.remove(),3500)};
+
+    function loginView(){
+      $('#app').innerHTML=`<main class="shell"><section class="login"><h1>Fila de serviço</h1><p>Escolha com que perfil quer entrar.</p><div class="who">
+        <button data-login="gestor"><span>Gestor</span><small>Painel completo</small></button>
+        ${techs.map(t=>`<button data-login="${t.id}"><span>${esc(t.nome)}</span><small>Técnico</small></button>`).join('')}
+      </div></section></main>`;
+    }
+    function visible(){
+      let p=pedidos.filter(p=>groupFilter==='todos'||p.grupoId===groupFilter);
+      if(filter==='novos')p=p.filter(p=>p.estado==='novo'||p.estado==='a_processar');
+      if(filter==='curso')p=p.filter(p=>p.estado==='aceite'||p.estado==='em_curso');
+      if(filter==='done')p=p.filter(p=>p.estado==='concluido');
+      if(me!=='gestor'&&mine&&filter==='curso')p=p.filter(p=>p.tecnicoId===me);
+      if(filter==='novos')p.sort((a,b)=>(a.urgencia==='urgente'?-1:1)-(b.urgencia==='urgente'?-1:1)||a.criadoEm-b.criadoEm);
+      else p.sort((a,b)=>b.criadoEm-a.criadoEm);
+      return p;
+    }
+    function card(p){
+      let state='';
+      if(p.urgencia==='urgente'&&p.estado==='novo')state+='<span class="pill urgent">Urgente</span>';
+      else if(p.urgencia==='baixa')state+='<span class="pill">Baixa prioridade</span>';
+      if(p.categoria)state+=`<span class="pill">${esc(p.categoria)}</span>`;
+      if(p.estado==='aceite')state+=`<span class="pill info">Aceite por ${esc(p.tecnicoNome||'técnico')}</span>`;
+      if(p.estado==='em_curso')state+=`<span class="pill warn">Em curso · ${esc(p.tecnicoNome||'')}</span>`;
+      if(p.estado==='concluido')state+=`<span class="pill ok">Concluído · ${esc(p.tecnicoNome||'')}</span>`;
+      if(allGroups().length>1)state+=`<span class="pill">${esc(groupName(p.grupoId))}</span>`;
+      let cls=p.estado==='concluido'?'done':(p.urgencia==='urgente'?'urgent':'normal');
+      let actions='';
+      if(p.estado==='novo'&&me!=='gestor')actions+=`<button class="btn primary" data-act="accept" data-id="${p.id}">Aceitar pedido</button>`;
+      if(p.estado==='aceite'&&p.tecnicoId===me)actions+=`<button class="btn primary" data-act="start" data-id="${p.id}">Iniciar trabalho</button><button class="btn" data-act="release" data-id="${p.id}">Devolver à fila</button>`;
+      if(p.estado==='em_curso'&&p.tecnicoId===me)actions+=`<button class="btn primary" data-act="finish" data-id="${p.id}">Concluir serviço</button>`;
+      if(me==='gestor'&&p.estado!=='concluido'){
+        actions+=`<select class="assign" data-id="${p.id}">${techs.map(t=>`<option value="${t.id}" ${t.id===p.tecnicoId?'selected':''}>${esc(t.nome)}</option>`).join('')}</select><button class="btn sm" data-act="assign" data-id="${p.id}">Atribuir</button>`;
+      }
+      return `<article class="card ${cls}"><div class="card-head"><span class="seq">#${p.seq}</span>${state}<time>${rel(p.criadoEm)}</time></div>
+        <h3>${esc(p.titulo)}</h3><p class="meta">${esc(p.restaurante)} · ${esc(p.equipamento||'Equipamento não identificado')}</p>
+        <p>${esc(p.resumo)}</p>${p.motivoUrgencia?`<p style="color:var(--urgent);font-size:13px">${esc(p.motivoUrgencia)}</p>`:''}
+        ${p.estado==='concluido'&&p.notaFinal?`<p class="meta"><b>Nota do técnico:</b> ${esc(p.notaFinal)}</p>`:''}
+        ${actions?`<div class="actions">${actions}</div>`:''}</article>`;
+    }
+    function pedidosView(){
+      let novos=pedidos.filter(p=>p.estado==='novo'||p.estado==='a_processar').length,curso=pedidos.filter(p=>p.estado==='aceite'||p.estado==='em_curso').length,done=pedidos.filter(p=>p.estado==='concluido').length;
+      let h=`<div class="filters"><button class="chip ${filter==='novos'?'active':''}" data-filter="novos">Novos · ${novos}</button><button class="chip ${filter==='curso'?'active':''}" data-filter="curso">Em curso · ${curso}</button><button class="chip ${filter==='done'?'active':''}" data-filter="done">Concluídos · ${done}</button>`;
+      h+=`<select id="group-filter"><option value="todos">Todos os grupos</option>${allGroups().map(g=>`<option value="${g.id}" ${groupFilter===g.id?'selected':''}>${esc(g.nome)}</option>`).join('')}</select></div>`;
+      let v=visible();h+=`<div class="list">${v.length?v.map(card).join(''):'<div class="empty">Sem pedidos neste estado.</div>'}</div>`;
+      return h;
+    }
+    function groupView(){
+      let gs=allGroups(),g=gs.find(x=>x.id===groupSel)||gs[0];if(g)groupSel=g.id;
+      let list=mensagens.filter(m=>m.grupoId===groupSel).sort((a,b)=>a.ts-b.ts);
+      return `<div class="grupo"><div><div class="gbar"><select id="group-select">${gs.map(x=>`<option value="${x.id}" ${x.id===groupSel?'selected':''}>${esc(x.nome)}</option>`).join('')}</select>${me==='gestor'?'<button class="btn sm" data-act="newgroup">Novo grupo</button>':''}</div>
+        <div class="chat-title">${esc(g.nome)} · WhatsApp (simulado)</div><div class="chat" id="chat">${list.length?list.map(m=>`<div class="msg ${m.bot?'bot':''}"><span class="sender">${esc(m.de)}</span>${esc(m.texto)}<time>${new Date(m.ts).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})}</time></div>`).join(''):'<span class="meta">Sem mensagens neste grupo.</span>'}</div></div>
+        <form class="composer" id="composer"><div class="chat-title">Mensagem do restaurante</div><label>Restaurante<input id="rest" placeholder="Ex.: Tasca do Largo" required></label>
+        <label>Mensagem<textarea id="message" placeholder="Descreva o problema, como num WhatsApp normal"></textarea></label><div class="row"><button type="submit" class="btn primary">Enviar para o grupo</button></div>
+        <span class="meta">Exemplos rápidos</span><div class="examples"><button type="button" data-example="1">Câmara frigorífica a 9 graus…</button><button type="button" data-example="2">Fritadeira não aquece…</button><button type="button" data-example="3">Fuga de água na copa…</button></div></form></div>`;
+    }
+    function gestaoView(){
+      let abertos=pedidos.filter(p=>p.estado!=='concluido').length,urg=pedidos.filter(p=>p.estado==='novo'&&p.urgencia==='urgente').length,curso=pedidos.filter(p=>p.estado==='aceite'||p.estado==='em_curso').length;
+      let accepted=pedidos.filter(p=>p.aceiteEm).map(p=>(p.aceiteEm-p.criadoEm)/60000),med=accepted.length?Math.round(accepted.reduce((a,b)=>a+b,0)/accepted.length):null;
+      let h=`<div class="kpis"><div><b>${abertos}</b><span>pedidos abertos</span></div><div><b>${urg}</b><span>urgentes por aceitar</span></div><div><b>${curso}</b><span>em curso</span></div><div><b>${med==null?'–':med+' min'}</b><span>tempo médio até aceitar</span></div></div><div class="two">
+      <div class="panel"><h2>Técnicos</h2><div class="scroll"><table class="tbl"><thead><tr><th>Nome</th><th class="n">Em curso</th><th class="n">Concluídos</th><th></th></tr></thead><tbody>`;
+      techs.forEach(t=>{let c=pedidos.filter(p=>p.tecnicoId===t.id&&(p.estado==='aceite'||p.estado==='em_curso')).length,d=pedidos.filter(p=>p.tecnicoId===t.id&&p.estado==='concluido').length;h+=`<tr><td>${esc(t.nome)}</td><td class="n">${c}</td><td class="n">${d}</td><td><button class="btn sm" data-act="deltech" data-id="${t.id}">Retirar</button></td></tr>`});
+      h+=`</tbody></table></div><form class="addtech" id="addtech"><input id="techname" placeholder="Nome do novo técnico" required><button class="btn primary">Adicionar</button></form></div>`;
+      let restaurants={};pedidos.forEach(p=>{restaurants[p.restaurante]??={total:0,open:0};restaurants[p.restaurante].total++;if(p.estado!=='concluido')restaurants[p.restaurante].open++});
+      h+=`<div class="panel"><h2>Histórico por restaurante</h2><div class="scroll"><table class="tbl"><thead><tr><th>Restaurante</th><th class="n">Pedidos</th><th class="n">Abertos</th></tr></thead><tbody>`;
+      Object.entries(restaurants).sort((a,b)=>b[1].total-a[1].total).forEach(([r,v])=>h+=`<tr><td>${esc(r)}</td><td class="n">${v.total}</td><td class="n">${v.open}</td></tr>`);
+      h+=`</tbody></table></div></div></div><div class="panel"><h2>Grupos de WhatsApp</h2><div class="scroll"><table class="tbl"><thead><tr><th>Grupo</th><th class="n">Pedidos</th><th class="n">Abertos</th><th></th></tr></thead><tbody>`;
+      allGroups().forEach(g=>{let tot=pedidos.filter(p=>p.grupoId===g.id).length,ab=pedidos.filter(p=>p.grupoId===g.id&&p.estado!=='concluido').length;h+=`<tr><td>${esc(g.nome)}${g.descricao?`<div class="meta">${esc(g.descricao)}</div>`:''}</td><td class="n">${tot}</td><td class="n">${ab}</td><td>${g.id==='geral'?'':`<button class="btn sm" data-act="delgroup" data-id="${g.id}">Retirar</button>`}</td></tr>`});
+      h+=`</tbody></table></div></div>`;
+      return h;
+    }
+    function render(){
+      if(!me){loginView();return}
+      let nov=pedidos.filter(p=>p.estado==='novo'||p.estado==='a_processar').length;
+      $('#app').innerHTML=`<main class="shell"><header class="top"><div class="brand"><h1>Fila de serviço</h1><span>Manutenção de restaurantes</span></div><div class="identity"><span>Sessão de <strong>${esc(name(me))}</strong></span><button class="btn sm" data-act="logout">Sair</button></div></header>
+      <nav class="nav"><button class="${tab==='pedidos'?'active':''}" data-tab="pedidos">Pedidos${nov?`<span class="count">${nov}</span>`:''}</button><button class="${tab==='grupo'?'active':''}" data-tab="grupo">Grupo WhatsApp</button>${me==='gestor'?'<button class="'+(tab==='gestao'?'active':'')+'" data-tab="gestao">Gestão</button>':''}</nav>
+      <section ${tab==='pedidos'?'':'hidden'}>${pedidosView()}</section><section ${tab==='grupo'?'':'hidden'}>${groupView()}</section><section ${tab==='gestao'?'':'hidden'}>${gestaoView()}</section></main>`;
+      let chat=$('#chat');if(chat)chat.scrollTop=chat.scrollHeight;
+    }
+    document.addEventListener('click',e=>{
+      let b=e.target.closest('[data-login]');if(b){me=b.dataset.login;persist();tab='pedidos';render();return}
+      b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;render();return}
+      b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;render();return}
+      b=e.target.closest('[data-example]');
+      if(b){
+        let ex={'1':['Tasca do Largo','A câmara frigorífica dos lacticínios está a 9 graus desde manhã e o compressor faz um ruído estranho.'],'2':['Ponto & Sal','A fritadeira do lado direito deixou de aquecer a meio do serviço do almoço.'],'3':['Casa da Esquina','Há uma fuga de água por baixo da lava-loiça da copa.']}[b.dataset.example];
+        $('#rest').value=ex[0];$('#message').value=ex[1];return;
+      }
+      b=e.target.closest('[data-act]');if(!b)return;let a=b.dataset.act,id=b.dataset.id,p=pedidos.find(x=>x.id===id);
+      if(a==='logout'){me='gestor';persist();tab='pedidos';render()}
+      else if(a==='accept'&&p){p.estado='aceite';p.tecnicoId=me;p.tecnicoNome=name(me);p.aceiteEm=Date.now();mensagens.push({id:'b'+Date.now(),grupoId:p.grupoId,de:'Fila de serviço',bot:true,texto:`Pedido #${p.seq} aceite por ${name(me)}.`,ts:Date.now()});persist();render();toast(`Pedido #${p.seq} é seu.`)}
+      else if(a==='start'&&p){p.estado='em_curso';p.iniciadoEm=Date.now();persist();render()}
+      else if(a==='release'&&p){p.estado='novo';delete p.tecnicoId;delete p.tecnicoNome;delete p.aceiteEm;persist();render()}
+      else if(a==='finish'&&p){let note=prompt('Nota do serviço:');p.estado='concluido';p.notaFinal=note||'';p.concluidoEm=Date.now();persist();render();toast(`Pedido #${p.seq} concluído.`)}
+      else if(a==='assign'&&p){let sel=b.parentElement.querySelector('.assign');let tid=sel?.value||techs[0]?.id;if(tid){p.tecnicoId=tid;p.tecnicoNome=name(tid);p.estado=p.estado==='novo'?'aceite':p.estado;p.aceiteEm=p.aceiteEm||Date.now();persist();render()}}
+      else if(a==='deltech'){techs=techs.filter(t=>t.id!==id);persist();render()}
+      else if(a==='delgroup'){grupos=grupos.filter(g=>g.id!==id);if(groupSel===id)groupSel='geral';persist();render()}
+      else if(a==='newgroup'){let nome=prompt('Nome do novo grupo:');if(nome?.trim()){let g={id:'g'+Date.now(),nome:nome.trim(),descricao:'',criadoEm:Date.now()};grupos.push(g);groupSel=g.id;persist();render()}}
+      else if(e.target.matches('[data-example]')){
+        let ex={'1':['Tasca do Largo','A câmara frigorífica dos lacticínios está a 9 graus desde manhã e o compressor faz um ruído estranho.'],'2':['Ponto & Sal','A fritadeira do lado direito deixou de aquecer a meio do serviço do almoço.'],'3':['Casa da Esquina','Há uma fuga de água por baixo da lava-loiça da copa.']}[b.dataset.example];$('#rest').value=ex[0];$('#message').value=ex[1];
+      }
+    });
+    document.addEventListener('change',e=>{
+      if(e.target.id==='group-filter'){groupFilter=e.target.value;render()}
+      if(e.target.id==='group-select'){groupSel=e.target.value;render()}
+    });
+    document.addEventListener('submit',e=>{
+      e.prevent?.();
+      if(e.target.id==='composer'){
+        e.preventDefault();let rest=$('#rest').value.trim(),texto=$('#message').value.trim();if(!rest)return;
+        mensagens.push({id:'m'+Date.now(),grupoId:groupSel,de:rest,texto:texto||'(pedido enviado sem mensagem)',ts:Date.now()});
+        let seq=Math.max(104,...pedidos.map(p=>p.seq))+1,low=texto.toLowerCase(),urgente=/9 graus|fuga de gás|não liga|sem luz|parou/.test(low)?'urgente':'normal';
+        let cat=/frigor|câmara|compressor/.test(low)?'Frio e refrigeração':/fritadeira|forno|máquina/.test(low)?'Equipamento de cozinha':/água|fuga|esgoto/.test(low)?'Canalização e esgotos':'Outros';
+        pedidos.unshift({id:'p'+Date.now(),seq,restaurante:rest,titulo:(texto||'Pedido só com fotos').slice(0,58),resumo:texto||'O restaurante enviou um pedido sem descrição.',equipamento:'Não identificado',categoria:cat,urgencia:urgente,motivoUrgencia:urgente==='urgente'?'Palavras-chave indicam possível urgência.':'',estado:'novo',textoOriginal:texto,criadoEm:Date.now(),grupoId:groupSel});
+        mensagens.push({id:'b'+Date.now(),grupoId:groupSel,de:'Fila de serviço',bot:true,texto:`Pedido #${seq} registado: estamos a procurar um técnico.`,ts:Date.now()});
+        persist();tab='pedidos';render();toast(`Novo pedido #${seq} criado.`);
+      }
+      if(e.target.id==='addtech'){e.preventDefault();let i=$('#techname'),nome=i.value.trim();if(nome){techs.push({id:'t'+Date.now(),nome:nome.slice(0,60)});persist();render()}}
+    });
+    render();
+  })();
+  </script>
+</body>
+</html>
