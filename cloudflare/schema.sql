@@ -21,18 +21,4 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   attempts INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS whatsapp_messages (
-  message_id TEXT PRIMARY KEY,
-  group_id TEXT NOT NULL,
-  group_name TEXT NOT NULL,
-  sender_id TEXT NOT NULL,
-  sender_name TEXT NOT NULL,
-  message_type TEXT NOT NULL,
-  body TEXT NOT NULL,
-  media_id TEXT,
-  sent_at INTEGER NOT NULL,
-  received_at INTEGER NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS whatsapp_messages_group_sent
-  ON whatsapp_messages(group_id, sent_at DESC);
+DROP TABLE IF EXISTS whatsapp_messages;

@@ -177,7 +177,7 @@ function setupPage() {
   const users = Object.entries(USERS).map(([id, name]) => ({ id, name }));
   const html = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Configuração inicial</title>
   <style>body{font:16px system-ui,sans-serif;background:#edf1f4;color:#17212a;margin:0;padding:24px}.box{max-width:560px;margin:6vh auto;background:white;border:1px solid #d4dde4;border-radius:8px;padding:24px}label{display:grid;gap:6px;margin:14px 0}input{font:inherit;padding:10px;border:1px solid #b8c5cf;border-radius:6px}button{font:inherit;background:#215e87;color:white;border:0;border-radius:6px;padding:10px 16px;cursor:pointer}.notice{color:#8a5a00;background:#faefd4;padding:10px;border-radius:6px}#result{margin-top:14px}</style>
-  <main class="box"><h1>Configuração inicial</h1><p class="notice">Use esta página uma vez. Defina um PIN diferente de exatamente 4 dígitos para cada pessoa.</p>
+  <main class="box"><h1>Configuração inicial</h1><p class="notice">Use esta página uma vez. Defina um PIN de exatamente 4 dígitos para cada pessoa.</p>
   <form id="setup"><label>Token de configuração<input name="token" type="password" autocomplete="off" required></label>
   ${users.map(user => `<label>${user.name}<input name="${user.id}" type="password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="new-password" required></label>`).join("")}
   <button type="submit">Criar utilizadores</button></form><p id="result" role="status"></p></main>
@@ -185,86 +185,8 @@ function setupPage() {
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
-async function whatsappWebhook(request, env) {
-  if (request.method === "GET") {
-    const url = new URL(request.url);
-    const mode = url.searchParams.get("hub.mode");
-    const token = url.searchParams.get("hub.verify_token");
-    const challenge = url.searchParams.get("hub.challenge");
-    if (mode === "subscribe" && env.WHATSAPP_VERIFY_TOKEN && token === env.WHATSAPP_VERIFY_TOKEN && challenge) {
-      return new Response(challenge, { headers: { "content-type": "text/plain" } });
-    }
-    return new Response("Verificação inválida.", { status: 403 });
-  }
-
-  if (request.method !== "POST") return new Response("Método não permitido.", { status: 405 });
-  if (!env.META_APP_SECRET) return new Response("Webhook não configurado.", { status: 503 });
-  const rawBody = await request.text();
-  const supplied = request.headers.get("X-Hub-Signature-256")?.replace(/^sha256=/, "") || "";
-  const secretKey = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(env.META_APP_SECRET),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const expected = new Uint8Array(await crypto.subtle.sign("HMAC", secretKey, new TextEncoder().encode(rawBody)));
-  const received = hexToBytes(supplied);
-  if (!received || !constantTimeEqual(expected, received)) return new Response("Assinatura inválida.", { status: 401 });
-
-  let payload;
-  try {
-    payload = JSON.parse(rawBody);
-  } catch {
-    return new Response("JSON inválido.", { status: 400 });
-  }
-
-  const contacts = new Map();
-  const messages = [];
-  for (const entry of payload.entry || []) {
-    for (const change of entry.changes || []) {
-      const value = change.value || {};
-      for (const contact of value.contacts || []) {
-        if (contact.wa_id && contact.profile?.name) contacts.set(contact.wa_id, contact.profile.name);
-      }
-      for (const message of value.messages || []) {
-        const groupId = message.group_id || message.groupId || value.group_id || value.group?.id;
-        if (!groupId || !message.id) continue;
-        const type = typeof message.type === "string" ? message.type : "unknown";
-        const body = message.text?.body || message.image?.caption || message.document?.caption || `[${type} recebido]`;
-        messages.push({
-          id: message.id,
-          groupId: String(groupId),
-          groupName: String(value.group?.subject || value.group_name || "Grupo WhatsApp"),
-          senderId: String(message.from || ""),
-          senderName: contacts.get(message.from) || String(message.from || "Utilizador"),
-          type,
-          body: String(body).slice(0, 4000),
-          mediaId: message.image?.id || message.document?.id || message.video?.id || null,
-          sentAt: Number(message.timestamp) || Math.floor(Date.now() / 1000),
-        });
-      }
-    }
-  }
-
-  if (messages.length) {
-    const receivedAt = Math.floor(Date.now() / 1000);
-    await env.DB.batch(messages.map(message => env.DB.prepare(
-      `INSERT OR IGNORE INTO whatsapp_messages
-       (message_id, group_id, group_name, sender_id, sender_name, message_type, body, media_id, sent_at, received_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(
-      message.id, message.groupId, message.groupName, message.senderId,
-      message.senderName, message.type, message.body, message.mediaId,
-      message.sentAt, receivedAt
-    )));
-  }
-  return json({ received: true });
-}
-
 async function route(request, env) {
   const url = new URL(request.url);
-  if (url.pathname === "/webhooks/whatsapp") return whatsappWebhook(request, env);
   if (url.pathname === "/setup" && request.method === "GET") {
     let count;
     try {
@@ -285,16 +207,6 @@ async function route(request, env) {
   if (!cors) return json({ error: "Origem não autorizada." }, 403);
   if (url.pathname === "/api/login" && request.method === "POST") return login(request, env, cors);
   if (url.pathname === "/api/bootstrap" && request.method === "POST") return bootstrap(request, env, cors);
-  if (url.pathname === "/api/messages" && request.method === "GET") {
-    if (!await authenticatedUser(request, env)) return json({ error: "Sessão inválida ou expirada." }, 401);
-    const result = await env.DB.prepare(
-      `SELECT message_id AS id, group_id AS groupId, group_name AS groupName,
-              sender_id AS senderId, sender_name AS senderName, message_type AS type,
-              body, media_id AS mediaId, sent_at AS sentAt
-       FROM whatsapp_messages ORDER BY sent_at DESC LIMIT 200`
-    ).all();
-    return json({ messages: result.results || [] }, 200, cors);
-  }
   if (url.pathname === "/api/logout" && request.method === "POST") {
     const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
     if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await digest(token)).run();
