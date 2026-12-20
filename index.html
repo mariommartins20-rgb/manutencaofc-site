@@ -94,6 +94,7 @@
       {id:'p3',seq:102,restaurante:'Casa da Esquina',titulo:'Fuga de água na copa',resumo:'Existe uma pequena fuga por baixo da lava-loiça da copa. A água pinga para o chão.',equipamento:'Lava-loiça',categoria:'Canalização e esgotos',urgencia:'baixa',estado:'em_curso',tecnicoId:'t2',tecnicoNome:'Maria Costa',aceiteEm:now-55*60000,iniciadoEm:now-20*60000,criadoEm:now-2*3600000},
       {id:'p4',seq:101,restaurante:'Bistrô Central',titulo:'Forno industrial sem aquecimento',resumo:'O forno deixou de aquecer antes do jantar. O disjuntor não disparou.',equipamento:'Forno industrial',categoria:'Equipamento de cozinha',urgencia:'normal',estado:'concluido',tecnicoId:'t1',tecnicoNome:'João Silva',notaFinal:'Substituída resistência; teste concluído.',concluidoEm:now-5*3600000,criadoEm:now-28*3600000}
     ]).map(({grupoId,...pedido})=>pedido);
+    store('fs.pedidos',pedidos);
     let me=null,tab='pedidos',filter='novos',mine=false,creatingTicket=false;
 
     const persist=()=>{store('fs.techs',techs);store('fs.pedidos',pedidos);store('fs.me',me)};
