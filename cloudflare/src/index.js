@@ -155,9 +155,15 @@ async function bootstrap(request, env, cors) {
       return json({ error: "Cada utilizador precisa de um PIN individual de exatamente 4 dígitos." }, 400, cors);
     }
     const salt = randomHex(16);
+    let hash;
+    try {
+      hash = await passwordHash(password, salt);
+    } catch (error) {
+      return json({ error: `Erro ao gerar PIN protegido: ${error instanceof Error ? error.message : "falha criptográfica"}` }, 500, cors);
+    }
     statements.push(env.DB.prepare(
       "INSERT INTO users (id, name, salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?)"
-    ).bind(id, name, salt, await passwordHash(password, salt), now));
+    ).bind(id, name, salt, hash, now));
   }
   try {
     await env.DB.batch(statements);
@@ -260,7 +266,12 @@ async function route(request, env) {
   const url = new URL(request.url);
   if (url.pathname === "/webhooks/whatsapp") return whatsappWebhook(request, env);
   if (url.pathname === "/setup" && request.method === "GET") {
-    const count = await env.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
+    let count;
+    try {
+      count = await env.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
+    } catch (error) {
+      return json({ error: `Erro na base D1: ${error instanceof Error ? error.message : "falha ao consultar utilizadores"}` }, 500);
+    }
     return count?.count ? new Response("Not found.", { status: 404 }) : setupPage();
   }
   if (request.method === "OPTIONS") {
