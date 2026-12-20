@@ -8,7 +8,7 @@ const USERS = {
 };
 
 const SESSION_TTL_SECONDS = 60 * 60 * 12;
-const PASSWORD_ITERATIONS = 310000;
+const PASSWORD_ITERATIONS = 100000;
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
