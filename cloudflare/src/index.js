@@ -134,7 +134,12 @@ async function bootstrap(request, env, cors) {
   )) {
     return json({ error: "Não autorizado." }, 401, cors);
   }
-  const count = await env.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
+  let count;
+  try {
+    count = await env.DB.prepare("SELECT COUNT(*) AS count FROM users").first();
+  } catch (error) {
+    return json({ error: `Erro na base D1: ${error instanceof Error ? error.message : "falha ao consultar utilizadores"}` }, 500, cors);
+  }
   if (count?.count) return json({ error: "A configuração inicial já foi concluída." }, 409, cors);
 
   const payload = await readJson(request);
@@ -154,7 +159,11 @@ async function bootstrap(request, env, cors) {
       "INSERT INTO users (id, name, salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?)"
     ).bind(id, name, salt, await passwordHash(password, salt), now));
   }
-  await env.DB.batch(statements);
+  try {
+    await env.DB.batch(statements);
+  } catch (error) {
+    return json({ error: `Erro ao criar utilizadores: ${error instanceof Error ? error.message : "falha no batch D1"}` }, 500, cors);
+  }
   return json({ configured: true }, 201, cors);
 }
 
