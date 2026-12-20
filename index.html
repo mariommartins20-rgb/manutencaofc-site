@@ -62,8 +62,10 @@
     .tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl th{text-align:left;color:var(--muted);font-weight:500}.tbl th,.tbl td{border-bottom:1px solid var(--line);padding:8px}.tbl td.n,.tbl th.n{text-align:right}.scroll{overflow-x:auto}
     .addtech{display:flex;gap:8px;margin-top:10px}.addtech input{flex:1;min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--soft);padding:7px 9px}
     .login{max-width:460px;margin:12vh auto 0;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:28px 24px}.login h1{font-size:34px}
-    .login p{color:var(--muted);margin:8px 0 18px}.who{display:grid;gap:8px}.who button{display:flex;justify-content:space-between;border:1px solid var(--line);border-radius:6px;background:var(--soft);padding:12px 14px;text-align:left}
-    .who button:hover{border-color:var(--accent)}.who small{color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+    .login p{color:var(--muted);margin:8px 0 18px}.login form{display:grid;gap:12px}
+    .login label{display:grid;gap:5px;color:var(--muted);font-size:13px}
+    .login input,.login select{width:100%;border:1px solid var(--line);border-radius:6px;background:var(--soft);padding:9px 10px}
+    .login-error{margin:0;color:var(--urgent);font-size:14px}.login-notice{margin:14px 0 0;padding:10px 12px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-size:13px}
     .toasts{position:fixed;bottom:16px;left:0;right:0;display:grid;justify-items:center;gap:8px}.toast{border-radius:6px;background:var(--ink);color:#fff;padding:10px 14px;box-shadow:0 4px 18px #0003}
     @media(min-width:860px){.grupo{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start}.two{grid-template-columns:1fr 1fr}}
     @media(max-width:650px){.shell{padding-inline:12px}.top{height:68px}.brand span{display:none}.identity>span{display:none}.filters{overflow-x:auto}.kpis{gap:18px}.kpis>div{min-width:90px}}
@@ -78,7 +80,16 @@
     const store=(k,v)=>v===undefined?localStorage.getItem(k):(v===null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v)));
     const read=(k,d)=>{try{let v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}};
     const now=Date.now();
+    const loginUsers=[
+      {id:'jose',nome:'Jose',pin:'1234'},
+      {id:'nelson',nome:'Nelson',pin:'1234'},
+      {id:'paulo',nome:'Paulo',pin:'1234'},
+      {id:'mario',nome:'Mario',pin:'1234'},
+      {id:'semedo',nome:'Semedo',pin:'1234'},
+      {id:'alexandre',nome:'Alexandre',pin:'1234'}
+    ];
     let techs=read('fs.techs',[{id:'t1',nome:'João Silva'},{id:'t2',nome:'Maria Costa'}]);
+    loginUsers.forEach(user=>{if(!techs.some(t=>t.id===user.id))techs.push({id:user.id,nome:user.nome})});
     let pedidos=read('fs.pedidos',[
       {id:'p1',seq:104,restaurante:'Tasca do Largo',titulo:'Câmara frigorífica a 9 graus',resumo:'A câmara dos lacticínios está a 9 °C desde manhã e o compressor faz um ruído estranho. Existe risco para o stock.',equipamento:'Câmara frigorífica',categoria:'Frio e refrigeração',urgencia:'urgente',motivoUrgencia:'Temperatura crítica e risco para os alimentos.',estado:'novo',textoOriginal:'Boa tarde, a câmara frigorífica dos lacticínios está a 9 graus desde manhã e o compressor faz um ruído estranho.',criadoEm:now-18*60000,grupoId:'geral'},
       {id:'p2',seq:103,restaurante:'Ponto & Sal',titulo:'Fritadeira direita não aquece',resumo:'A zona direita da fritadeira deixou de aquecer durante o almoço. A ficha já foi mudada de tomada.',equipamento:'Fritadeira',categoria:'Equipamento de cozinha',urgencia:'normal',estado:'aceite',tecnicoId:'t1',tecnicoNome:'João Silva',aceiteEm:now-38*60000,criadoEm:now-75*60000,grupoId:'geral'},
@@ -91,7 +102,7 @@
       {id:'m2',grupoId:'geral',de:'Fila de serviço',bot:true,texto:'Pedido #104 registado: Câmara frigorífica a 9 graus. Estamos a procurar um técnico.',ts:now-17*60000},
       {id:'m3',grupoId:'geral',de:'Ponto & Sal',texto:'A fritadeira do lado direito deixou de aquecer a meio do serviço do almoço.',ts:now-75*60000},
     ]);
-    let me='gestor',tab='pedidos',filter='novos',groupFilter='todos',groupSel='geral',mine=false;
+    let me=null,tab='pedidos',filter='novos',groupFilter='todos',groupSel='geral',mine=false;
 
     const persist=()=>{store('fs.techs',techs);store('fs.pedidos',pedidos);store('fs.grupos',grupos);store('fs.msgs',mensagens);store('fs.me',me)};
     const name=id=>id==='gestor'?'Gestor':(techs.find(t=>t.id===id)?.nome||'Técnico');
@@ -101,10 +112,19 @@
     const toast=t=>{let d=document.createElement('div');d.className='toast';d.text=t?document.createTextNode(t):'';d.textContent=t;$('#toasts').append(d);setTimeout(()=>d.remove(),3500)};
 
     function loginView(){
-      $('#app').innerHTML=`<main class="shell"><section class="login"><h1>Fila de serviço</h1><p>Escolha com que perfil quer entrar.</p><div class="who">
-        <button data-login="gestor"><span>Gestor</span><small>Painel completo</small></button>
-        ${techs.map(t=>`<button data-login="${t.id}"><span>${esc(t.nome)}</span><small>Técnico</small></button>`).join('')}
-      </div></section></main>`;
+      $('#app').innerHTML=`<main class="shell"><section class="login"><h1>Fila de serviço</h1><p>Entre com o seu nome e PIN.</p>
+        <form id="login-form">
+          <label for="login-user">Utilizador
+            <select id="login-user" required><option value="">Selecione o seu nome</option>${loginUsers.map(user=>`<option value="${user.id}">${esc(user.nome)}</option>`).join('')}</select>
+          </label>
+          <label for="login-pin">PIN
+            <input id="login-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="current-password" placeholder="4 dígitos" required>
+          </label>
+          <p class="login-error" id="login-error" role="alert" hidden></p>
+          <button type="submit" class="btn primary">Entrar</button>
+        </form>
+        <p class="login-notice">Modo de demonstração: estes PINs estão no código público do site e não protegem dados. Os dados também ficam guardados apenas neste navegador.</p>
+      </section></main>`;
     }
     function visible(){
       let p=pedidos.filter(p=>groupFilter==='todos'||p.grupoId===groupFilter);
@@ -179,8 +199,7 @@
       let chat=$('#chat');if(chat)chat.scrollTop=chat.scrollHeight;
     }
     document.addEventListener('click',e=>{
-      let b=e.target.closest('[data-login]');if(b){me=b.dataset.login;persist();tab='pedidos';render();return}
-      b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;render();return}
+      let b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;render();return}
       b=e.target.closest('[data-filter]');if(b){filter=b.dataset.filter;render();return}
       b=e.target.closest('[data-example]');
       if(b){
@@ -188,7 +207,7 @@
         $('#rest').value=ex[0];$('#message').value=ex[1];return;
       }
       b=e.target.closest('[data-act]');if(!b)return;let a=b.dataset.act,id=b.dataset.id,p=pedidos.find(x=>x.id===id);
-      if(a==='logout'){me='gestor';persist();tab='pedidos';render()}
+      if(a==='logout'){me=null;persist();tab='pedidos';render()}
       else if(a==='accept'&&p){p.estado='aceite';p.tecnicoId=me;p.tecnicoNome=name(me);p.aceiteEm=Date.now();mensagens.push({id:'b'+Date.now(),grupoId:p.grupoId,de:'Fila de serviço',bot:true,texto:`Pedido #${p.seq} aceite por ${name(me)}.`,ts:Date.now()});persist();render();toast(`Pedido #${p.seq} é seu.`)}
       else if(a==='start'&&p){p.estado='em_curso';p.iniciadoEm=Date.now();persist();render()}
       else if(a==='release'&&p){p.estado='novo';delete p.tecnicoId;delete p.tecnicoNome;delete p.aceiteEm;persist();render()}
@@ -206,7 +225,18 @@
       if(e.target.id==='group-select'){groupSel=e.target.value;render()}
     });
     document.addEventListener('submit',e=>{
-      e.prevent?.();
+      if(e.target.id==='login-form'){
+        e.preventDefault();
+        let user=loginUsers.find(u=>u.id===$('#login-user').value),pin=$('#login-pin').value;
+        if(!user||pin!==user.pin){
+          $('#login-error').textContent='Nome ou PIN incorreto.';
+          $('#login-error').hidden=false;
+          $('#login-pin').value='';
+          return;
+        }
+        me=user.id;persist();tab='pedidos';render();toast(`Bem-vindo, ${name(me)}.`);
+        return;
+      }
       if(e.target.id==='composer'){
         e.preventDefault();let rest=$('#rest').value.trim(),texto=$('#message').value.trim();if(!rest)return;
         mensagens.push({id:'m'+Date.now(),grupoId:groupSel,de:rest,texto:texto||'(pedido enviado sem mensagem)',ts:Date.now()});
