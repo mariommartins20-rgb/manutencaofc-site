@@ -104,7 +104,7 @@ async function login(request, env, cors) {
   ).bind(sourceHash).first();
   if (attempts?.attempts > 10) return json({ error: "Demasiadas tentativas. Tente novamente mais tarde." }, 429, cors);
 
-  if (payload.password.length < 12 || payload.password.length > 256) {
+  if (!/^\d{4}$/.test(payload.password)) {
     return json({ error: "Utilizador ou palavra-passe inválidos." }, 401, cors);
   }
   const user = await env.DB.prepare(
@@ -146,8 +146,8 @@ async function bootstrap(request, env, cors) {
   const now = Math.floor(Date.now() / 1000);
   for (const [id, name] of Object.entries(USERS)) {
     const password = submitted.get(id);
-    if (typeof password !== "string" || password.length < 12 || password.length > 256) {
-      return json({ error: "Cada utilizador precisa de uma palavra-passe individual com pelo menos 12 caracteres." }, 400, cors);
+    if (typeof password !== "string" || !/^\d{4}$/.test(password)) {
+      return json({ error: "Cada utilizador precisa de um PIN individual de exatamente 4 dígitos." }, 400, cors);
     }
     const salt = randomHex(16);
     statements.push(env.DB.prepare(
@@ -162,9 +162,9 @@ function setupPage() {
   const users = Object.entries(USERS).map(([id, name]) => ({ id, name }));
   const html = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Configuração inicial</title>
   <style>body{font:16px system-ui,sans-serif;background:#edf1f4;color:#17212a;margin:0;padding:24px}.box{max-width:560px;margin:6vh auto;background:white;border:1px solid #d4dde4;border-radius:8px;padding:24px}label{display:grid;gap:6px;margin:14px 0}input{font:inherit;padding:10px;border:1px solid #b8c5cf;border-radius:6px}button{font:inherit;background:#215e87;color:white;border:0;border-radius:6px;padding:10px 16px;cursor:pointer}.notice{color:#8a5a00;background:#faefd4;padding:10px;border-radius:6px}#result{margin-top:14px}</style>
-  <main class="box"><h1>Configuração inicial</h1><p class="notice">Use esta página uma vez. Defina uma palavra-passe individual com pelo menos 12 caracteres para cada pessoa.</p>
+  <main class="box"><h1>Configuração inicial</h1><p class="notice">Use esta página uma vez. Defina um PIN diferente de exatamente 4 dígitos para cada pessoa.</p>
   <form id="setup"><label>Token de configuração<input name="token" type="password" autocomplete="off" required></label>
-  ${users.map(user => `<label>${user.name}<input name="${user.id}" type="password" minlength="12" autocomplete="new-password" required></label>`).join("")}
+  ${users.map(user => `<label>${user.name}<input name="${user.id}" type="password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="new-password" required></label>`).join("")}
   <button type="submit">Criar utilizadores</button></form><p id="result" role="status"></p></main>
   <script>const users=${JSON.stringify(users)};document.querySelector("#setup").addEventListener("submit",async e=>{e.preventDefault();const form=new FormData(e.target);const result=document.querySelector("#result");result.textContent="A configurar…";try{const response=await fetch("/api/bootstrap",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+form.get("token")},body:JSON.stringify({users:users.map(user=>({id:user.id,password:form.get(user.id)}))})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Falha na configuração.");result.textContent="Utilizadores criados. Remova agora o secret BOOTSTRAP_TOKEN do Worker.";e.target.reset()}catch(error){result.textContent=error.message}});</script></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });

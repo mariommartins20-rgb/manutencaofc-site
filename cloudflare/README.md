@@ -1,6 +1,6 @@
 # Backend Cloudflare
 
-Este Worker prepara a receção de mensagens do WhatsApp Cloud API e guarda-as na D1. A API de leitura exige sessão autenticada; a configuração inicial cria os seis utilizadores com palavras-passe individuais (mínimo de 12 caracteres).
+Este Worker prepara a receção de mensagens do WhatsApp Cloud API e guarda-as na D1. A API de leitura exige sessão autenticada; a configuração inicial cria os seis utilizadores com PIN individuais de exatamente 4 dígitos.
 
 ## Preparação
 

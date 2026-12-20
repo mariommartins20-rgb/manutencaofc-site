@@ -79,14 +79,16 @@
     const $=(s,p=document)=>p.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const store=(k,v)=>v===undefined?localStorage.getItem(k):(v===null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v)));
     const read=(k,d)=>{try{let v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}};
+    const API_URL='https://manutencaofc-api.mario-m-martins-20.workers.dev';
+    let sessionToken=read('fs.sessionToken',null);
     const now=Date.now();
     const loginUsers=[
-      {id:'jose',nome:'Jose',pin:'1234'},
-      {id:'nelson',nome:'Nelson',pin:'1234'},
-      {id:'paulo',nome:'Paulo',pin:'1234'},
-      {id:'mario',nome:'Mario',pin:'1234'},
-      {id:'semedo',nome:'Semedo',pin:'1234'},
-      {id:'alexandre',nome:'Alexandre',pin:'1234'}
+      {id:'jose',nome:'Jose'},
+      {id:'nelson',nome:'Nelson'},
+      {id:'paulo',nome:'Paulo'},
+      {id:'mario',nome:'Mario'},
+      {id:'semedo',nome:'Semedo'},
+      {id:'alexandre',nome:'Alexandre'}
     ];
     let techs=read('fs.techs',[{id:'t1',nome:'João Silva'},{id:'t2',nome:'Maria Costa'}]);
     loginUsers.forEach(user=>{if(!techs.some(t=>t.id===user.id))techs.push({id:user.id,nome:user.nome})});
@@ -123,7 +125,6 @@
           <p class="login-error" id="login-error" role="alert" hidden></p>
           <button type="submit" class="btn primary">Entrar</button>
         </form>
-        <p class="login-notice">Modo de demonstração: estes PINs estão no código público do site e não protegem dados. Os dados também ficam guardados apenas neste navegador.</p>
       </section></main>`;
     }
     function visible(){
@@ -207,7 +208,10 @@
         $('#rest').value=ex[0];$('#message').value=ex[1];return;
       }
       b=e.target.closest('[data-act]');if(!b)return;let a=b.dataset.act,id=b.dataset.id,p=pedidos.find(x=>x.id===id);
-      if(a==='logout'){me=null;persist();tab='pedidos';render()}
+      if(a==='logout'){
+        if(sessionToken)fetch(API_URL+'/api/logout',{method:'POST',headers:{Authorization:'Bearer '+sessionToken}}).catch(()=>{});
+        sessionToken=null;store('fs.sessionToken',null);me=null;persist();tab='pedidos';render();
+      }
       else if(a==='accept'&&p){p.estado='aceite';p.tecnicoId=me;p.tecnicoNome=name(me);p.aceiteEm=Date.now();mensagens.push({id:'b'+Date.now(),grupoId:p.grupoId,de:'Fila de serviço',bot:true,texto:`Pedido #${p.seq} aceite por ${name(me)}.`,ts:Date.now()});persist();render();toast(`Pedido #${p.seq} é seu.`)}
       else if(a==='start'&&p){p.estado='em_curso';p.iniciadoEm=Date.now();persist();render()}
       else if(a==='release'&&p){p.estado='novo';delete p.tecnicoId;delete p.tecnicoNome;delete p.aceiteEm;persist();render()}
@@ -228,13 +232,27 @@
       if(e.target.id==='login-form'){
         e.preventDefault();
         let user=loginUsers.find(u=>u.id===$('#login-user').value),pin=$('#login-pin').value;
-        if(!user||pin!==user.pin){
-          $('#login-error').textContent='Nome ou PIN incorreto.';
-          $('#login-error').hidden=false;
-          $('#login-pin').value='';
-          return;
+        if(!user||!/^\d{4}$/.test(pin)){
+          $('#login-error').textContent='Selecione o utilizador e introduza um PIN de 4 dígitos.';
+          $('#login-error').hidden=false;$('#login-pin').value='';return;
         }
-        me=user.id;persist();tab='pedidos';render();toast(`Bem-vindo, ${name(me)}.`);
+        let submit=$('#login-form button[type=submit]');submit.disabled=true;
+        (async()=>{
+          try{
+            let response=await fetch(API_URL+'/api/login',{
+              method:'POST',
+              headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({user:user.id,password:pin})
+            });
+            let data=await response.json();
+            if(!response.ok)throw new Error(data.error||'Nome ou PIN incorreto.');
+            sessionToken=data.token;store('fs.sessionToken',sessionToken);
+            me=data.user.id;persist();tab='pedidos';render();toast(`Bem-vindo, ${name(me)}.`);
+          }catch(error){
+            $('#login-error').textContent=error.message==='Failed to fetch'?'Serviço de autenticação indisponível. Tente novamente.':error.message;
+            $('#login-error').hidden=false;$('#login-pin').value='';
+          }finally{submit.disabled=false}
+        })();
         return;
       }
       if(e.target.id==='composer'){
