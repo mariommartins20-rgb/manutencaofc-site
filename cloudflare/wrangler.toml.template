@@ -1,0 +1,12 @@
+name = "manutencaofc-api"
+main = "src/index.js"
+compatibility_date = "2026-12-20"
+workers_dev = true
+
+[vars]
+APP_ORIGIN = "https://mariommartins20-rgb.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "manutencaofc"
+database_id = "__CLOUDFLARE_D1_DATABASE_ID__"
