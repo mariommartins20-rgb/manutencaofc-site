@@ -126,8 +126,8 @@ async function login(request, env, cors) {
 }
 
 async function bootstrap(request, env, cors) {
-  const provided = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") || "";
-  const expected = env.BOOTSTRAP_TOKEN || "";
+  const provided = (request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "") || "").trim();
+  const expected = (env.BOOTSTRAP_TOKEN || "").trim();
   if (!expected || !constantTimeEqual(
     new TextEncoder().encode(provided),
     new TextEncoder().encode(expected)
@@ -166,7 +166,7 @@ function setupPage() {
   <form id="setup"><label>Token de configuração<input name="token" type="password" autocomplete="off" required></label>
   ${users.map(user => `<label>${user.name}<input name="${user.id}" type="password" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" autocomplete="new-password" required></label>`).join("")}
   <button type="submit">Criar utilizadores</button></form><p id="result" role="status"></p></main>
-  <script>const users=${JSON.stringify(users)};document.querySelector("#setup").addEventListener("submit",async e=>{e.preventDefault();const form=new FormData(e.target);const result=document.querySelector("#result");result.textContent="A configurar…";try{const response=await fetch("/api/bootstrap",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+form.get("token")},body:JSON.stringify({users:users.map(user=>({id:user.id,password:form.get(user.id)}))})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Falha na configuração.");result.textContent="Utilizadores criados. Remova agora o secret BOOTSTRAP_TOKEN do Worker.";e.target.reset()}catch(error){result.textContent=error.message}});</script></html>`;
+  <script>const users=${JSON.stringify(users)};document.querySelector("#setup").addEventListener("submit",async e=>{e.preventDefault();const form=new FormData(e.target);const result=document.querySelector("#result");result.textContent="A configurar…";try{const response=await fetch("/api/bootstrap",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+String(form.get("token")).trim()},body:JSON.stringify({users:users.map(user=>({id:user.id,password:String(form.get(user.id)).trim()}))})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Falha na configuração.");result.textContent="Utilizadores criados. Remova agora o secret BOOTSTRAP_TOKEN do Worker.";e.target.reset()}catch(error){result.textContent=error.message}});</script></html>`;
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
