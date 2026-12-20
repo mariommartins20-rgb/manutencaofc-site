@@ -10,3 +10,6 @@ APP_ORIGIN = "https://mariommartins20-rgb.github.io"
 binding = "DB"
 database_name = "manutencaofc"
 database_id = "__CLOUDFLARE_D1_DATABASE_ID__"
+
+[ai]
+binding = "AI"

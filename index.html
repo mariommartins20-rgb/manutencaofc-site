@@ -95,9 +95,38 @@
       {id:'p4',seq:101,restaurante:'Bistrô Central',titulo:'Forno industrial sem aquecimento',resumo:'O forno deixou de aquecer antes do jantar. O disjuntor não disparou.',equipamento:'Forno industrial',categoria:'Equipamento de cozinha',urgencia:'normal',estado:'concluido',tecnicoId:'t1',tecnicoNome:'João Silva',notaFinal:'Substituída resistência; teste concluído.',concluidoEm:now-5*3600000,criadoEm:now-28*3600000}
     ]).map(({grupoId,...pedido})=>pedido);
     store('fs.pedidos',pedidos);
-    let me=null,tab='pedidos',filter='novos',mine=false,creatingTicket=false;
+    let me=null,tab='pedidos',filter='novos',mine=false,creatingTicket=false,ticketLoadError='';
 
     const persist=()=>{store('fs.techs',techs);store('fs.pedidos',pedidos);store('fs.me',me)};
+    async function apiRequest(path,options={}){
+      const response=await fetch(API_URL+path,{
+        ...options,
+        headers:{Authorization:'Bearer '+sessionToken,...(options.headers||{})}
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||'Não foi possível concluir o pedido.');
+      return data;
+    }
+    async function refreshTickets(){
+      try{
+        const data=await apiRequest('/api/tickets');
+        pedidos=data.tickets;
+        ticketLoadError='';
+        persist();
+      }catch(error){ticketLoadError=error.message;throw error}
+    }
+    async function updateTicket(id,status,note){
+      try{
+        await apiRequest('/api/tickets/'+encodeURIComponent(id),{
+          method:'PATCH',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({status,note})
+        });
+        await refreshTickets();
+        render();
+        toast('Pedido atualizado.');
+      }catch(error){toast(error.message)}
+    }
     const name=id=>id==='gestor'?'Gestor':(techs.find(t=>t.id===id)?.nome||'Técnico');
     const rel=ts=>{let m=Math.max(1,Math.round((Date.now()-ts)/60000));if(m<60)return`há ${m} min`;let h=Math.round(m/60);if(h<24)return`há ${h} h`;return`há ${Math.round(h/24)} dias`};
     const toast=t=>{let d=document.createElement('div');d.className='toast';d.text=t?document.createTextNode(t):'';d.textContent=t;$('#toasts').append(d);setTimeout(()=>d.remove(),3500)};
@@ -151,6 +180,7 @@
     function pedidosView(){
       let novos=pedidos.filter(p=>p.estado==='novo'||p.estado==='a_processar').length,curso=pedidos.filter(p=>p.estado==='aceite'||p.estado==='em_curso').length,done=pedidos.filter(p=>p.estado==='concluido').length;
       let h=`<div class="row" style="padding-top:16px"><div class="filters" style="padding:0;flex:1"><button class="chip ${filter==='novos'?'active':''}" data-filter="novos">Novos · ${novos}</button><button class="chip ${filter==='curso'?'active':''}" data-filter="curso">Em curso · ${curso}</button><button class="chip ${filter==='done'?'active':''}" data-filter="done">Concluídos · ${done}</button></div><button class="btn primary" data-act="new-ticket">Novo pedido</button></div>`;
+      if(ticketLoadError)h+=`<p class="empty">Não foi possível sincronizar os pedidos: ${esc(ticketLoadError)}</p>`;
       if(creatingTicket)h+=`<form class="composer" id="composer" style="margin-top:12px"><div class="chat-title">Novo pedido de manutenção</div><label>Restaurante<input id="rest" placeholder="Ex.: Tasca do Largo" required maxlength="80"></label><label>Descreva a avaria<textarea id="message" placeholder="Descreva o problema e o equipamento afetado" required maxlength="1000"></textarea></label><div class="row"><button type="submit" class="btn primary">Criar pedido</button><button type="button" class="btn" data-act="cancel-ticket">Cancelar</button></div></form>`;
       let v=visible();h+=`<div class="list">${v.length?v.map(card).join(''):'<div class="empty">Sem pedidos neste estado.</div>'}</div>`;
       return h;
@@ -183,10 +213,10 @@
         if(sessionToken)fetch(API_URL+'/api/logout',{method:'POST',headers:{Authorization:'Bearer '+sessionToken}}).catch(()=>{});
         sessionToken=null;store('fs.sessionToken',null);me=null;persist();tab='pedidos';render();
       }
-      else if(a==='accept'&&p){p.estado='aceite';p.tecnicoId=me;p.tecnicoNome=name(me);p.aceiteEm=Date.now();persist();render();toast(`Pedido #${p.seq} é seu.`)}
-      else if(a==='start'&&p){p.estado='em_curso';p.iniciadoEm=Date.now();persist();render()}
-      else if(a==='release'&&p){p.estado='novo';delete p.tecnicoId;delete p.tecnicoNome;delete p.aceiteEm;persist();render()}
-      else if(a==='finish'&&p){let note=prompt('Nota do serviço:');p.estado='concluido';p.notaFinal=note||'';p.concluidoEm=Date.now();persist();render();toast(`Pedido #${p.seq} concluído.`)}
+      else if(a==='accept'&&p)updateTicket(id,'aceite')
+      else if(a==='start'&&p)updateTicket(id,'em_curso')
+      else if(a==='release'&&p)updateTicket(id,'novo')
+      else if(a==='finish'&&p){let note=prompt('Nota do serviço:');if(note?.trim())updateTicket(id,'concluido',note)}
       else if(a==='assign'&&p){let sel=b.parentElement.querySelector('.assign');let tid=sel?.value||techs[0]?.id;if(tid){p.tecnicoId=tid;p.tecnicoNome=name(tid);p.estado=p.estado==='novo'?'aceite':p.estado;p.aceiteEm=p.aceiteEm||Date.now();persist();render()}}
       else if(a==='deltech'){techs=techs.filter(t=>t.id!==id);persist();render()}
       else if(a==='new-ticket'){creatingTicket=true;render();$('#rest').focus()}
@@ -211,7 +241,9 @@
             let data=await response.json();
             if(!response.ok)throw new Error(data.error||'Nome ou PIN incorreto.');
             sessionToken=data.token;store('fs.sessionToken',sessionToken);
-            me=data.user.id;persist();tab='pedidos';render();toast(`Bem-vindo, ${name(me)}.`);
+            me=data.user.id;persist();tab='pedidos';
+            try{await refreshTickets()}catch(error){pedidos=[];persist();toast('Não foi possível sincronizar os pedidos: '+error.message)}
+            render();toast(`Bem-vindo, ${name(me)}.`);
           }catch(error){
             $('#login-error').textContent=error.message==='Failed to fetch'?'Serviço de autenticação indisponível. Tente novamente.':error.message;
             $('#login-error').hidden=false;$('#login-pin').value='';
@@ -221,13 +253,16 @@
       }
       if(e.target.id==='composer'){
         e.preventDefault();let rest=$('#rest').value.trim(),texto=$('#message').value.trim();if(!rest||!texto)return;
-        let seq=Math.max(104,...pedidos.map(p=>p.seq))+1,low=texto.toLowerCase(),urgente=/9 graus|fuga de gás|não liga|sem luz|parou/.test(low)?'urgente':'normal';
-        let cat=/frigor|câmara|compressor/.test(low)?'Frio e refrigeração':/fritadeira|forno|máquina/.test(low)?'Equipamento de cozinha':/água|fuga|esgoto/.test(low)?'Canalização e esgotos':'Outros';
-        pedidos.unshift({id:'p'+Date.now(),seq,restaurante:rest,titulo:texto.slice(0,58),resumo:texto,equipamento:'Não identificado',categoria:cat,urgencia:urgente,motivoUrgencia:urgente==='urgente'?'Palavras-chave indicam possível urgência.':'',estado:'novo',textoOriginal:texto,criadoEm:Date.now()});
-        persist();creatingTicket=false;tab='pedidos';render();toast(`Novo pedido #${seq} criado.`);
+        let submit=e.target.querySelector('button[type=submit]');submit.disabled=true;
+        apiRequest('/api/tickets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({restaurant:rest,text:texto})})
+          .then(async()=>{await refreshTickets();creatingTicket=false;tab='pedidos';render();toast('Novo pedido criado e classificado pela IA.')})
+          .catch(error=>{toast(error.message);submit.disabled=false});
       }
       if(e.target.id==='addtech'){e.preventDefault();let i=$('#techname'),nome=i.value.trim();if(nome){techs.push({id:'t'+Date.now(),nome:nome.slice(0,60)});persist();render()}}
     });
+    setInterval(()=>{
+      if(me&&sessionToken)refreshTickets().then(render).catch(error=>toast('Falha ao atualizar pedidos: '+error.message));
+    },30000);
     render();
   })();
   </script>

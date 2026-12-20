@@ -9,6 +9,16 @@ const USERS = {
 
 const SESSION_TTL_SECONDS = 60 * 60 * 12;
 const PASSWORD_ITERATIONS = 100000;
+const CATEGORIES = [
+  "Frio e refrigeração",
+  "Equipamento de cozinha",
+  "Canalização e esgotos",
+  "Eletricidade e iluminação",
+  "Exaustão e climatização",
+  "Gás",
+  "Estrutura e acabamentos",
+  "Outros",
+];
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
@@ -25,7 +35,7 @@ function corsHeaders(request, env) {
     "access-control-allow-origin": origin,
     "access-control-allow-credentials": "true",
     "access-control-allow-headers": "authorization,content-type",
-    "access-control-allow-methods": "GET,POST,OPTIONS",
+    "access-control-allow-methods": "GET,POST,PATCH,OPTIONS",
     "vary": "Origin",
   };
 }
@@ -185,8 +195,228 @@ function setupPage() {
   return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
+async function classifyMaintenance(env, restaurant, text) {
+  if (!env.AI) throw new Error("Workers AI não está configurado.");
+  const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+    messages: [
+      {
+        role: "system",
+        content: `Classifica pedidos de manutenção de restaurantes. Responde apenas JSON válido, sem Markdown, com estas chaves: title (máximo 90 caracteres), summary (máximo 500), equipment (máximo 80), category (uma destas: ${CATEGORIES.join(", ")}), urgency (normal ou urgente), urgency_reason (máximo 180). Marca urgente apenas quando houver risco de segurança, fuga de gás/água significativa, falha elétrica perigosa ou equipamento essencial que impeça o serviço. Não inventes detalhes; usa "Não identificado" quando necessário.`,
+      },
+      { role: "user", content: `Restaurante: ${restaurant}\nMensagem: ${text}` },
+    ],
+    max_tokens: 300,
+  });
+  let parsed;
+  try {
+    parsed = JSON.parse(result.response);
+  } catch {
+    throw new Error("A IA devolveu uma classificação inválida.");
+  }
+  if (!parsed || typeof parsed !== "object" || typeof parsed.title !== "string" ||
+      typeof parsed.summary !== "string" || typeof parsed.equipment !== "string" ||
+      !CATEGORIES.includes(parsed.category) ||
+      !["normal", "urgente"].includes(parsed.urgency) ||
+      typeof parsed.urgency_reason !== "string") {
+    throw new Error("A IA devolveu campos de classificação inválidos.");
+  }
+  return {
+    title: parsed.title.slice(0, 90),
+    summary: parsed.summary.slice(0, 500),
+    equipment: parsed.equipment.slice(0, 80),
+    category: parsed.category,
+    urgency: parsed.urgency,
+    urgency_reason: parsed.urgency_reason.slice(0, 180),
+  };
+}
+
+async function createTicket(env, { restaurant, text, sourceMessageId = null, senderPhone = null }) {
+  if (sourceMessageId) {
+    const existing = await env.DB.prepare(
+      "SELECT id FROM tickets WHERE source_message_id = ?",
+    ).bind(sourceMessageId).first();
+    if (existing) return null;
+  }
+  const classification = await classifyMaintenance(env, restaurant, text);
+  const result = await env.DB.prepare(
+    `INSERT OR IGNORE INTO tickets
+     (source_message_id, restaurant, sender_phone, title, summary, equipment, category,
+      urgency, urgency_reason, created_at, original_text)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).bind(
+    sourceMessageId,
+    restaurant,
+    senderPhone,
+    classification.title,
+    classification.summary,
+    classification.equipment,
+    classification.category,
+    classification.urgency,
+    classification.urgency_reason,
+    Math.floor(Date.now() / 1000),
+    text,
+  ).run();
+  if (!result.meta.changes) return null;
+  return env.DB.prepare("SELECT * FROM tickets WHERE id = ?").bind(result.meta.last_row_id).first();
+}
+
+async function whatsappWebhook(request, env) {
+  const url = new URL(request.url);
+  if (request.method === "GET") {
+    const mode = url.searchParams.get("hub.mode");
+    const token = url.searchParams.get("hub.verify_token");
+    const challenge = url.searchParams.get("hub.challenge");
+    if (mode === "subscribe" && env.WHATSAPP_VERIFY_TOKEN &&
+        constantTimeEqual(new TextEncoder().encode(token || ""), new TextEncoder().encode(env.WHATSAPP_VERIFY_TOKEN))) {
+      return new Response(challenge || "", { headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
+    return new Response("Não autorizado.", { status: 403 });
+  }
+  if (request.method !== "POST") return new Response("Método não permitido.", { status: 405 });
+  if (!env.META_APP_SECRET || !env.WHATSAPP_PHONE_NUMBER_ID) {
+    return json({ error: "Webhook WhatsApp não configurado." }, 503);
+  }
+  if (Number(request.headers.get("Content-Length")) > 1_000_000) {
+    return json({ error: "Pedido demasiado grande." }, 413);
+  }
+  const rawBody = await request.text();
+  const signature = request.headers.get("X-Hub-Signature-256") || "";
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(env.META_APP_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const expected = bytesToHex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(rawBody)));
+  const received = signature.match(/^sha256=([0-9a-f]{64})$/i)?.[1] || "";
+  if (!received || !constantTimeEqual(new TextEncoder().encode(received.toLowerCase()), new TextEncoder().encode(expected))) {
+    return json({ error: "Assinatura inválida." }, 401);
+  }
+  let payload;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return json({ error: "JSON inválido." }, 400);
+  }
+  const messages = (payload.entry || [])
+    .flatMap(entry => entry.changes || [])
+    .filter(change => change.value?.metadata?.phone_number_id === env.WHATSAPP_PHONE_NUMBER_ID)
+    .flatMap(change => (change.value.messages || []).map(message => ({
+      message,
+      contacts: change.value.contacts || [],
+    })));
+  for (const { message, contacts } of messages) {
+    const text = message.type === "text" ? message.text?.body?.trim() : "";
+    if (!text || !message.id || !message.from || message.from.includes("-")) continue;
+    const contactName = contacts.find(contact => contact.wa_id === message.from)?.profile?.name;
+    const restaurant = typeof contactName === "string" && contactName.trim()
+      ? contactName.trim().slice(0, 120)
+      : `WhatsApp ${message.from}`;
+    try {
+      await createTicket(env, {
+        restaurant,
+        text: text.slice(0, 3000),
+        sourceMessageId: message.id,
+        senderPhone: message.from.slice(0, 32),
+      });
+    } catch (error) {
+      console.error("WhatsApp ticket processing failed:", error instanceof Error ? error.message : "unknown error");
+      return json({ error: "Falha ao classificar a mensagem. A Meta pode tentar novamente." }, 503);
+    }
+  }
+  return json({ received: true });
+}
+
+function ticketResponse(ticket) {
+  return {
+    id: String(ticket.id),
+    seq: ticket.id,
+    restaurante: ticket.restaurant,
+    titulo: ticket.title,
+    descricao: ticket.summary,
+    resumo: ticket.summary,
+    equipamento: ticket.equipment,
+    categoria: ticket.category,
+    urgencia: ticket.urgency === "urgente" ? "urgente" : "normal",
+    motivoUrgencia: ticket.urgency_reason,
+    estado: ticket.status,
+    tecnicoId: ticket.technician_id,
+    tecnicoNome: ticket.technician_name,
+    criadoEm: ticket.created_at * 1000,
+    aceiteEm: ticket.accepted_at ? ticket.accepted_at * 1000 : null,
+    iniciadoEm: ticket.started_at ? ticket.started_at * 1000 : null,
+    concluidoEm: ticket.completed_at ? ticket.completed_at * 1000 : null,
+    notaFinal: ticket.final_note,
+    textoOriginal: ticket.original_text,
+  };
+}
+
+async function tickets(request, env, cors, user) {
+  const url = new URL(request.url);
+  if (url.pathname === "/api/tickets" && request.method === "GET") {
+    const result = await env.DB.prepare("SELECT * FROM tickets ORDER BY created_at DESC, id DESC").all();
+    return json({ tickets: result.results.map(ticketResponse) }, 200, cors);
+  }
+  if (url.pathname === "/api/tickets" && request.method === "POST") {
+    const payload = await readJson(request);
+    if (!payload || typeof payload.restaurant !== "string" || typeof payload.text !== "string" ||
+        !payload.restaurant.trim() || !payload.text.trim() ||
+        payload.restaurant.length > 120 || payload.text.length > 3000) {
+      return json({ error: "Restaurante e descrição são obrigatórios (máximo 120 e 3000 caracteres)." }, 400, cors);
+    }
+    let created;
+    try {
+      created = await createTicket(env, {
+        restaurant: payload.restaurant.trim(),
+        text: payload.text.trim(),
+      });
+    } catch (error) {
+      console.error("Manual ticket classification failed:", error instanceof Error ? error.message : "unknown error");
+      return json({ error: "Falha ao classificar o pedido com IA. Verifique a configuração e tente novamente." }, 503, cors);
+    }
+    return json({ ticket: ticketResponse(created) }, 201, cors);
+  }
+  const match = url.pathname.match(/^\/api\/tickets\/(\d+)$/);
+  if (match && request.method === "PATCH") {
+    const payload = await readJson(request);
+    const status = payload?.status;
+    const id = Number(match[1]);
+    const current = await env.DB.prepare("SELECT id, status FROM tickets WHERE id = ?").bind(id).first();
+    if (!current) return json({ error: "Pedido não encontrado." }, 404, cors);
+    let update;
+    const now = Math.floor(Date.now() / 1000);
+    if (status === "aceite" && current.status === "novo") {
+      update = env.DB.prepare(
+        "UPDATE tickets SET status = 'aceite', technician_id = ?, technician_name = ?, accepted_at = ? WHERE id = ? AND status = 'novo'",
+      ).bind(user.id, user.name, now, id);
+    } else if (status === "em_curso" && current.status === "aceite") {
+      update = env.DB.prepare("UPDATE tickets SET status = 'em_curso', started_at = ? WHERE id = ? AND status = 'aceite'").bind(now, id);
+    } else if (status === "concluido" && ["aceite", "em_curso"].includes(current.status)) {
+      if (typeof payload.note !== "string" || !payload.note.trim() || payload.note.length > 1000) {
+        return json({ error: "Indique uma nota final (máximo 1000 caracteres)." }, 400, cors);
+      }
+      update = env.DB.prepare(
+        "UPDATE tickets SET status = 'concluido', completed_at = ?, final_note = ? WHERE id = ? AND status = ?",
+      ).bind(now, payload.note.trim(), id, current.status);
+    } else if (status === "novo" && ["aceite", "em_curso"].includes(current.status)) {
+      update = env.DB.prepare(
+        "UPDATE tickets SET status = 'novo', technician_id = NULL, technician_name = NULL, accepted_at = NULL, started_at = NULL WHERE id = ? AND status = ?",
+      ).bind(id, current.status);
+    } else {
+      return json({ error: "Transição de estado inválida." }, 409, cors);
+    }
+    const result = await update.run();
+    if (!result.meta.changes) return json({ error: "O pedido foi alterado por outro utilizador. Atualize a lista." }, 409, cors);
+    const updated = await env.DB.prepare("SELECT * FROM tickets WHERE id = ?").bind(id).first();
+    return json({ ticket: ticketResponse(updated) }, 200, cors);
+  }
+  return null;
+}
+
 async function route(request, env) {
   const url = new URL(request.url);
+  if (url.pathname === "/webhooks/whatsapp") return whatsappWebhook(request, env);
   if (url.pathname === "/setup" && request.method === "GET") {
     let count;
     try {
@@ -207,6 +437,12 @@ async function route(request, env) {
   if (!cors) return json({ error: "Origem não autorizada." }, 403);
   if (url.pathname === "/api/login" && request.method === "POST") return login(request, env, cors);
   if (url.pathname === "/api/bootstrap" && request.method === "POST") return bootstrap(request, env, cors);
+  if (url.pathname === "/api/tickets" || url.pathname.startsWith("/api/tickets/")) {
+    const user = await authenticatedUser(request, env);
+    if (!user) return json({ error: "Não autorizado." }, 401, cors);
+    const response = await tickets(request, env, cors, user);
+    if (response) return response;
+  }
   if (url.pathname === "/api/logout" && request.method === "POST") {
     const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
     if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await digest(token)).run();

@@ -22,3 +22,27 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 );
 
 DROP TABLE IF EXISTS whatsapp_messages;
+
+CREATE TABLE IF NOT EXISTS tickets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_message_id TEXT UNIQUE,
+  restaurant TEXT NOT NULL,
+  sender_phone TEXT,
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  equipment TEXT NOT NULL DEFAULT 'Não identificado',
+  category TEXT NOT NULL DEFAULT 'Outros',
+  urgency TEXT NOT NULL DEFAULT 'normal',
+  urgency_reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'novo',
+  technician_id TEXT,
+  technician_name TEXT,
+  created_at INTEGER NOT NULL,
+  accepted_at INTEGER,
+  started_at INTEGER,
+  completed_at INTEGER,
+  final_note TEXT,
+  original_text TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS tickets_created_at ON tickets(created_at DESC);
